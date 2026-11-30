@@ -1,4 +1,4 @@
-name: Build Deskter
+name: Build Testing
 
 on:
   schedule:
