@@ -23,7 +23,7 @@ jobs:
       - name: Install required tools
         run: |
           pacman -Syu --noconfirm
-          pacman -S --noconfirm --needed bash tar zstd findutils coreutils grep sed github-cli
+          pacman -S --noconfirm --needed bash tar zstd findutils coreutils grep sed git github-cli
 
       - name: Run repack script
         run: |
@@ -61,4 +61,4 @@ jobs:
 
           gh release create "$TAG_NAME" "$PKG_FILE" \
             --title "Deskter Hyprland ${PKG_VER}" \
-            --notes "Rilis otomatis paket \`${PKG_BASE}\`."
+            --notes "Rilis otomatis paket \`${PKG_BASE}\` dari workflow **Build Deskter**."
