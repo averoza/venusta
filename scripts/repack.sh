@@ -47,7 +47,7 @@ if [ ! -f "$WORKDIR/pkgroot/.PKGINFO" ]; then
   exit 1
 fi
 
-# 3. Ambil versi asli dari .PKGINFO (contoh: 0.46.0-1) dan sesuaikan pkgver
+# 3. Ambil versi asli dari .PKGINFO (contoh: 0.57.2-2) dan sesuaikan pkgver
 FULL_VER="$(grep -E '^pkgver = ' "$WORKDIR/pkgroot/.PKGINFO" | head -n 1 | cut -d'=' -f2 | xargs)"
 ARCH_PKGVER="${FULL_VER%-*}"
 ARCH_PKGREL="${FULL_VER##*-}"
@@ -78,7 +78,7 @@ for fname in "${TARGET_FILES[@]}"; do
   fi
 done
 
-# 5. Perbarui pkgver dan ukuran paket di .PKGINFO
+# 5. Perbarui pkgver, ukuran paket, dan hapus .MTREE lama
 sed -i "s/^pkgver = .*/pkgver = ${NEW_FULL_VER}/" "$WORKDIR/pkgroot/.PKGINFO"
 
 PKG_SIZE="$(du -sb "$WORKDIR/pkgroot" | awk '{print $1}')"
@@ -88,8 +88,18 @@ else
   echo "size = ${PKG_SIZE}" >> "$WORKDIR/pkgroot/.PKGINFO"
 fi
 
-# 6. Kemas ulang menjadi .pkg.tar.zst
+# Hapus .MTREE lama agar tidak memicu error integritas checksum setelah file ditimpa
+rm -f "$WORKDIR/pkgroot/.MTREE"
+
+# 6. Kemas ulang menjadi .pkg.tar.zst dengan .PKGINFO di root arsip
 OUT_PKG="${OUTDIR}/hyprland-${NEW_FULL_VER}-${PKG_ARCH}.pkg.tar.zst"
-tar --zstd -cf "$OUT_PKG" -C "$WORKDIR/pkgroot" .
+(
+  cd "$WORKDIR/pkgroot"
+  META_FILES=(".PKGINFO")
+  [ -f ".BUILDINFO" ] && META_FILES+=(".BUILDINFO")
+  [ -f ".INSTALL" ] && META_FILES+=(".INSTALL")
+
+  tar --zstd -cf "$OUT_PKG" "${META_FILES[@]}" *
+)
 
 echo "Selesai! Paket tersimpan di: ${OUT_PKG}"
