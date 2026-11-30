@@ -1,4 +1,4 @@
-name: Auto Check, Repack & Release Hyprland
+name: Repack Hyprland Arch Package
 
 on:
   schedule:
@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 jobs:
-  check-repack-release:
+  repack-hyprland:
     runs-on: ubuntu-latest
     container:
       image: archlinux:latest
@@ -50,16 +50,15 @@ jobs:
 
       - name: Repack hyprland package
         if: steps.check_ver.outputs.has_update == 'true'
-        working-directory: deskter
         run: |
+          cd deskter
           chmod +x scripts/repack.sh
           ./scripts/repack.sh
 
       - name: Verify package metadata and contents
         if: steps.check_ver.outputs.has_update == 'true'
-        working-directory: deskter
         run: |
-          PKG_FILE="$(ls -1 dist/*.pkg.tar.zst | head -n 1)"
+          PKG_FILE="$(ls -1 deskter/dist/*.pkg.tar.zst | head -n 1)"
           pacman -Qlp "$PKG_FILE" | grep -E 'hyprland\.lua|wall-(0|1|2)\.png'
 
       - name: Create git tag and push
@@ -74,13 +73,12 @@ jobs:
 
       - name: Publish package to GitHub Release
         if: steps.check_ver.outputs.has_update == 'true'
-        working-directory: deskter
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG_NAME: ${{ steps.check_ver.outputs.tag_name }}
           ARCH_VER: ${{ steps.check_ver.outputs.arch_ver }}
         run: |
-          PKG_FILE="$(ls -1 dist/*.pkg.tar.zst | head -n 1)"
+          PKG_FILE="$(ls -1 deskter/dist/*.pkg.tar.zst | head -n 1)"
           gh release create "$TAG_NAME" "$PKG_FILE" \
             --title "Hyprland ${ARCH_VER} (Custom Config & Wallpaper)" \
             --notes "Paket repack otomatis dari \`hyprland\` versi Arch \`${ARCH_VER}\` dengan \`hyprland.lua\`, \`wall-0.png\`, \`wall-1.png\`, dan \`wall-2.png\`."
