@@ -9,7 +9,7 @@ SRC_DIR="${REPO_ROOT}/assets"
 
 # File target yang akan ditimpa / dimasukkan ke paket
 TARGET_FILES=(
-  "hyrpland.lua"
+  "hyprland.lua"
   "wall-0.png"
   "wall-1.png"
   "wall-2.png"
@@ -60,7 +60,7 @@ PKG_ARCH="${PKG_ARCH:-x86_64}"
 
 echo "Versi Arch terdeteksi: ${FULL_VER} -> Versi repack: ${NEW_FULL_VER}"
 
-# 4. Timpa file spesifik (hyrpland.lua, wall-0.png, wall-1.png, wall-2.png)
+# 4. Timpa file spesifik (hyprland.lua, wall-0.png, wall-1.png, wall-2.png)
 mkdir -p "$WORKDIR/pkgroot/usr/share/hypr"
 
 for fname in "${TARGET_FILES[@]}"; do
