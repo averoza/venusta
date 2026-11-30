@@ -1,4 +1,4 @@
-name: Repack Arch Hyprland with Custom Config & Wallpaper
+name: Build Deskter
 
 on:
   schedule:
