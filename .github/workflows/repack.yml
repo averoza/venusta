@@ -25,7 +25,7 @@ jobs:
       - name: Install required tools
         run: |
           pacman -Syu --noconfirm
-          pacman -S --noconfirm --needed bash tar zstd findutils coreutils grep sed github-cli jq
+          pacman -S --noconfirm --needed bash tar zstd findutils coreutils grep sed github-cli jq git
 
       - name: Run repack script
         run: |
