@@ -1,4 +1,4 @@
-name: Build Deskter
+name: Auto Check, Repack & Release Hyprland
 
 on:
   schedule:
@@ -7,10 +7,6 @@ on:
 
 permissions:
   contents: write
-
-defaults:
-  run:
-    working-directory: deskter
 
 jobs:
   check-repack-release:
@@ -54,12 +50,14 @@ jobs:
 
       - name: Repack hyprland package
         if: steps.check_ver.outputs.has_update == 'true'
+        working-directory: deskter
         run: |
           chmod +x scripts/repack.sh
           ./scripts/repack.sh
 
       - name: Verify package metadata and contents
         if: steps.check_ver.outputs.has_update == 'true'
+        working-directory: deskter
         run: |
           PKG_FILE="$(ls -1 dist/*.pkg.tar.zst | head -n 1)"
           pacman -Qlp "$PKG_FILE" | grep -E 'hyprland\.lua|wall-(0|1|2)\.png'
@@ -76,6 +74,7 @@ jobs:
 
       - name: Publish package to GitHub Release
         if: steps.check_ver.outputs.has_update == 'true'
+        working-directory: deskter
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG_NAME: ${{ steps.check_ver.outputs.tag_name }}
