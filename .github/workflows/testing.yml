@@ -1,4 +1,4 @@
-name: Build Testing
+name: Build Deskter
 
 on:
   schedule:
@@ -19,13 +19,11 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - name: Install required tools
         run: |
           pacman -Syu --noconfirm
-          pacman -S --noconfirm --needed bash tar zstd findutils coreutils grep sed git github-cli jq
+          pacman -S --noconfirm --needed bash tar zstd findutils coreutils grep sed github-cli
 
       - name: Run repack script
         run: |
@@ -47,9 +45,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          git config --global --add safe.directory "${GITHUB_WORKSPACE:-$PWD}"
-          cd "${GITHUB_WORKSPACE:-$PWD}"
-
           PKG_FILE="$(ls -1 dist/*.pkg.tar.zst | head -n 1)"
           PKG_BASE="$(basename "$PKG_FILE")"
           PKG_VER="$(echo "$PKG_BASE" | sed -E 's/^hyprland-(.+)-[^-]+\.pkg\.tar\.zst$/\1/')"
