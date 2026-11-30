@@ -51,7 +51,7 @@ fi
 FULL_VER="$(grep -E '^pkgver = ' "$WORKDIR/pkgroot/.PKGINFO" | head -n 1 | cut -d'=' -f2 | xargs)"
 ARCH_PKGVER="${FULL_VER%-*}"
 ARCH_PKGREL="${FULL_VER##*-}"
-CUSTOM_REL="${ARCH_PKGREL}.custom1"
+CUSTOM_REL="${ARCH_PKGREL}"
 NEW_FULL_VER="${ARCH_PKGVER}-${CUSTOM_REL}"
 
 # Ambil arsitektur paket dari .PKGINFO (fallback ke x86_64)
