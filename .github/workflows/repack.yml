@@ -117,7 +117,7 @@ jobs:
 
       - name: Upload build artifacts
         if: steps.check_version.outputs.skip != 'true' && steps.post_check.outputs.skip != 'true' && always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: ${{ inputs.compositor }}-build-artifacts
           path: |
