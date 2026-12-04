@@ -9,6 +9,11 @@ def format_release_tag(compositor: str, full_version: str) -> str:
     return f"{compositor}/{full_version}"
 
 
+def format_release_title(compositor: str, full_version: str) -> str:
+    tag_name = format_release_tag(compositor, full_version)
+    return tag_name.replace("/", " version ", 1)
+
+
 def is_version_released(compositor: str, full_version: str) -> bool:
     if not full_version:
         return False
@@ -31,7 +36,6 @@ def publish_github_release(compositor: str, repo_root: Path) -> str:
 
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     full_version = str(manifest["full_version"])
-    custom_pkg_name = str(manifest["custom_package_name"])
     upstream_pkg_name = str(manifest["upstream_package"])
     pkg_path = repo_root / str(manifest["output_package"])
 
@@ -45,7 +49,7 @@ def publish_github_release(compositor: str, repo_root: Path) -> str:
             sha_path = alt_sha
 
     tag_name = format_release_tag(compositor, full_version)
-    title = f"{custom_pkg_name} {full_version} ({compositor})"
+    title = format_release_title(compositor, full_version)
     assets = [str(pkg_path), str(manifest_path)]
     if sha_path.exists():
         assets.append(str(sha_path))
