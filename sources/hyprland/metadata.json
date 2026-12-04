@@ -16,8 +16,7 @@
   "asset_mappings": {
     "assets/wall-0.png": "/usr/share/hypr/wall-0.png",
     "assets/wall-1.png": "/usr/share/hypr/wall-1.png",
-    "assets/wall-2.png": "/usr/share/hypr.png",
-    "assets/logo.svg": "usr/share/pixmaps/hyprland.svg"
+    "assets/wall-2.png": "/usr/share/hypr/wall-2.png"
   },
   "config_mappings": {
     "config/hyprland.lua": "/usr/share/hypr/hyprland.lua"
