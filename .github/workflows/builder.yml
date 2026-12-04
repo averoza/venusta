@@ -1,11 +1,24 @@
-name: Build Compositor Package
+name: Build All Packages
 
 on:
+  workflow_dispatch:
+    inputs:
+      compositor:
+        description: "Nama folder compositor (kosongkan untuk build semua)"
+        required: false
+        type: string
+        default: ""
+      force:
+        description: "Paksa build ulang"
+        required: false
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       compositor:
-        required: true
+        required: false
         type: string
+        default: ""
       force:
         required: false
         type: boolean
@@ -14,15 +27,6 @@ on:
         required: false
         type: string
         default: ""
-  workflow_dispatch:
-    inputs:
-      compositor:
-        required: true
-        type: string
-      force:
-        required: false
-        type: boolean
-        default: false
 
 permissions:
   contents: write
@@ -54,11 +58,17 @@ jobs:
             github-cli
           git config --global --add safe.directory "${GITHUB_WORKSPACE}"
 
-      - name: Run compositor repack pipeline
+      - name: Build all or selected compositor packages
         shell: bash
         run: |
           FORCE_FLAG=""
           if [ "${{ inputs.force }}" = "true" ]; then
             FORCE_FLAG="--force"
           fi
-          python -m packers.repack "${{ inputs.compositor }}" ${FORCE_FLAG}
+
+          TARGET_COMPOSITOR="${{ inputs.compositor }}"
+          if [ -n "${TARGET_COMPOSITOR}" ]; then
+            python -m packers.repack "${TARGET_COMPOSITOR}" ${FORCE_FLAG}
+          else
+            python -m packers.repack --all ${FORCE_FLAG}
+          fi
