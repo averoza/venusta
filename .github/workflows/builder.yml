@@ -1,17 +1,25 @@
-name: Build Compositor
+name: Build Compositor Package
 
 on:
-  schedule:
-    - cron: "0 1 * * *"
-  workflow_dispatch:
+  workflow_call:
     inputs:
+      compositor:
+        required: true
+        type: string
       force:
-        description: "Force repack even if version is already released"
         required: false
         type: boolean
         default: false
-      notify_on_skip:
-        description: "Send Telegram notification even when skipped"
+      run_id:
+        required: false
+        type: string
+        default: ""
+  workflow_dispatch:
+    inputs:
+      compositor:
+        required: true
+        type: string
+      force:
         required: false
         type: boolean
         default: false
@@ -20,44 +28,37 @@ permissions:
   contents: write
 
 jobs:
-  discover:
+  build:
     runs-on: ubuntu-latest
-    outputs:
-      compositors: ${{ steps.find.outputs.compositors }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-
-      - name: Discover compositors
-        id: find
-        run: |
-          python3 - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-
-          sources_dir = Path("sources")
-          compositors = sorted(
-              p.name for p in sources_dir.iterdir()
-              if p.is_dir() and (p / "metadata.json").exists()
-          )
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-              out.write(f"compositors={json.dumps(compositors)}\n")
-          print("Discovered compositors:", compositors)
-          PY
-
-  repack:
-    needs: discover
-    if: needs.discover.outputs.compositors != '[]'
-    strategy:
-      fail-fast: false
-      matrix:
-        compositor: ${{ fromJson(needs.discover.outputs.compositors) }}
-    uses: ./.github/workflows/repack.yml
-    with:
-      compositor: ${{ matrix.compositor }}
-      force: ${{ inputs.force || false }}
-      notify_on_skip: ${{ inputs.notify_on_skip || false }}
-    secrets:
+    container:
+      image: archlinux:latest
+    env:
+      PYTHONPATH: ${{ github.workspace }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_MAPS: ${{ secrets.TELEGRAM_CHAT_MAPS }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Arch build and packaging dependencies
+        shell: bash
+        run: |
+          pacman -Syu --noconfirm
+          pacman -S --noconfirm --needed \
+            base-devel \
+            git \
+            python \
+            libarchive \
+            zstd \
+            github-cli
+          git config --global --add safe.directory "${GITHUB_WORKSPACE}"
+
+      - name: Run compositor repack pipeline
+        shell: bash
+        run: |
+          FORCE_FLAG=""
+          if [ "${{ inputs.force }}" = "true" ]; then
+            FORCE_FLAG="--force"
+          fi
+          python -m packers.repack "${{ inputs.compositor }}" ${FORCE_FLAG}

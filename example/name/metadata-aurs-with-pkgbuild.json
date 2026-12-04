@@ -1,0 +1,40 @@
+{
+  "compositor": "niri",
+  "source": "aur",
+  "upstream_package": "niri",
+  "custom_package_name": "deskter-niri",
+  "arch": ["x86_64"],
+  "pkgdesc": "Repackaged Niri binary with custom binaries, services, assets, and default config",
+  "url": "https://github.com/YaLTeR/niri",
+  "license": ["GPL-3.0-or-later"],
+  "provides": ["niri"],
+  "conflicts": ["niri"],
+  "replaces": ["niri"],
+  "depends": [],
+  "optdepends": [],
+  "pkgbuild": {
+    "enabled": true,
+    "source": "datum/PKGBUILD",
+    "mode": "build",
+    "overrides": {
+      "pkgdesc": "Repackaged Niri binary with custom binaries, services, assets, and default config",
+      "url": "https://github.com/YaLTeR/niri",
+      "license": ["GPL-3.0-or-later"],
+      "provides": ["niri"],
+      "conflicts": ["niri"],
+      "replaces": ["niri"]
+    }
+  },
+  "binary_renames": {
+    "/usr/bin/niri": "/usr/bin/deskter-niri"
+  },
+  "service_renames": {
+    "/usr/lib/systemd/user/niri.service": "/usr/lib/systemd/user/deskter-niri.service"
+  },
+  "asset_mappings": {
+    "assets/wall-0.png": "/usr/share/deskter/wall-0.png"
+  },
+  "config_mappings": {
+    "config/config.kdl": "/etc/deskter/config.kdl"
+  }
+}

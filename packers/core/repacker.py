@@ -72,9 +72,30 @@ def repack_compositor(compositor_name: str, repo_root: Path, force: bool = False
         d.mkdir(parents=True, exist_ok=True)
 
     log_file = logs_dir / f"{compositor_name}-repack.log"
-    log_file.write_text(f"=== Repacking {compositor_name} ===\n", encoding="utf-8")
+    log_file.write_text(
+        f"=== Repacking {compositor_name} (source={meta.source}, pkgbuild.enabled={meta.pkgbuild.enabled}, pkgbuild.mode={meta.pkgbuild.mode}) ===\n",
+        encoding="utf-8",
+    )
 
-    archive_path = download_upstream_package(meta.upstream_package, cache_dir, log_file)
+    custom_pkgbuild_path: Path | None = None
+    if meta.pkgbuild.enabled:
+        candidate = source_dir / meta.pkgbuild.source
+        if not candidate.exists():
+            raise FileNotFoundError(f"Custom PKGBUILD not found at {candidate}")
+        custom_pkgbuild_path = candidate
+
+    build_with_custom_pkgbuild = bool(
+        meta.pkgbuild.enabled and meta.pkgbuild.mode == "build" and custom_pkgbuild_path is not None
+    )
+
+    archive_path = download_upstream_package(
+        meta.upstream_package,
+        cache_dir,
+        log_file,
+        source_type=meta.source,
+        custom_pkgbuild=custom_pkgbuild_path,
+        build_with_custom_pkgbuild=build_with_custom_pkgbuild,
+    )
     version = build_version(archive_path.name, meta.upstream_package)
 
     pkg_filename = f"{meta.custom_package_name}-{version.full_version}-{meta.arch[0]}.pkg.tar.zst"
@@ -122,7 +143,7 @@ def repack_compositor(compositor_name: str, repo_root: Path, force: bool = False
 
     pkginfo_file = write_pkginfo(staging_dir, meta, version)
     mtree_file = write_mtree(staging_dir, log_file)
-    generate_pkgbuild(builder_dir, meta, version)
+    generate_pkgbuild(builder_dir, meta, version, source_dir=source_dir)
 
     if not pkginfo_file.exists():
         raise FileNotFoundError(f".PKGINFO was not created in staging directory: {pkginfo_file}")
@@ -147,6 +168,7 @@ def repack_compositor(compositor_name: str, repo_root: Path, force: bool = False
 
     manifest: dict[str, object] = {
         "compositor": meta.compositor,
+        "source": meta.source,
         "upstream_package": meta.upstream_package,
         "custom_package_name": meta.custom_package_name,
         "upstream_pkgver": version.upstream_pkgver,
