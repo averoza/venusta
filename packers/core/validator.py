@@ -15,10 +15,23 @@ def validate_package(pkg_path: Path, metadata_out_dir: Path, log_file: Path) -> 
     if proc.returncode != 0:
         raise RuntimeError(f"Package archive check failed: {proc.stderr}")
 
-    listing = {line.strip().lstrip("./") for line in proc.stdout.splitlines() if line.strip()}
+    listing: set[str] = set()
+    for raw_line in proc.stdout.splitlines():
+        entry = raw_line.strip()
+        if not entry:
+            continue
+        while entry.startswith("./"):
+            entry = entry[2:]
+        entry = entry.strip("/")
+        if entry:
+            listing.add(entry)
+
     for required in (".PKGINFO", ".MTREE"):
         if required not in listing:
-            raise ValueError(f"Missing required metadata file {required} inside {pkg_path}")
+            sample = sorted(listing)[:20]
+            raise ValueError(
+                f"Missing required metadata file {required} inside {pkg_path}. Sample entries: {sample}"
+            )
 
     sha256 = hashlib.sha256(pkg_path.read_bytes()).hexdigest()
     metadata_out_dir.mkdir(parents=True, exist_ok=True)

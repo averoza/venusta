@@ -79,9 +79,14 @@ def repack_compositor(compositor_name: str, repo_root: Path) -> dict[str, object
     _run_compositor_hook(source_dir / "scripts" / "repack.py", staging_dir, builder_dir, log_file)
 
     version = build_version(archive_path.name, meta.upstream_package, meta.pkgver_suffix, meta.pkgrel)
-    write_pkginfo(staging_dir, meta, version)
-    write_mtree(staging_dir, log_file)
+    pkginfo_file = write_pkginfo(staging_dir, meta, version)
+    mtree_file = write_mtree(staging_dir, log_file)
     generate_pkgbuild(builder_dir, meta, version)
+
+    if not pkginfo_file.exists():
+        raise FileNotFoundError(f".PKGINFO was not created in staging directory: {pkginfo_file}")
+    if not mtree_file.exists():
+        raise FileNotFoundError(f".MTREE was not created in staging directory: {mtree_file}")
 
     pkg_filename = f"{meta.custom_package_name}-{version.full_version}-{meta.arch[0]}.pkg.tar.zst"
     output_pkg = output_dir / pkg_filename

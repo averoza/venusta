@@ -13,11 +13,6 @@
   "replaces": ["niri"],
   "depends": [],
   "optdepends": [],
-  "binary_renames": {
-    "usr/bin/niri": "usr/bin/niri"
-  },
-  "service_renames": {},
-  "asset_mappings": {},
   "config_mappings": {
     "config/config.kdl": "/etc/xdg/niri/config.kdl"
   }

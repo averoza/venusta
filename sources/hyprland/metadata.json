@@ -13,10 +13,6 @@
   "replaces": ["hyprland"],
   "depends": [],
   "optdepends": [],
-  "binary_renames": {
-    "usr/bin/Hyprland": "usr/bin/hyprland"
-  },
-  "service_renames": {},
   "asset_mappings": {
     "assets/wall-0.png": "/usr/share/hypr/wall-0.png",
     "assets/wall-1.png": "/usr/share/hypr/wall-1.png",
