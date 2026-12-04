@@ -1,17 +1,34 @@
-name: Scheduled Repack
+name: Repack Compositor 
 
 on:
-  schedule:
-    - cron: "0 1 * * *"
-  workflow_dispatch:
+  workflow_call:
     inputs:
+      compositor:
+        required: true
+        type: string
       force:
-        description: "Force repack even if version is already released"
         required: false
         type: boolean
         default: false
       notify_on_skip:
-        description: "Send Telegram notification even when skipped"
+        required: false
+        type: boolean
+        default: false
+    secrets:
+      TELEGRAM_BOT_TOKEN:
+        required: false
+      TELEGRAM_CHAT_MAPS:
+        required: false
+  workflow_dispatch:
+    inputs:
+      compositor:
+        required: true
+        type: string
+      force:
+        required: false
+        type: boolean
+        default: false
+      notify_on_skip:
         required: false
         type: boolean
         default: false
@@ -20,44 +37,113 @@ permissions:
   contents: write
 
 jobs:
-  discover:
+  build:
     runs-on: ubuntu-latest
-    outputs:
-      compositors: ${{ steps.find.outputs.compositors }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
 
-      - name: Discover compositors
-        id: find
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install system packaging tools
         run: |
-          python3 - <<'PY'
-          import json
-          import os
-          from pathlib import Path
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libarchive-tools zstd
 
-          sources_dir = Path("sources")
-          compositors = sorted(
-              p.name for p in sources_dir.iterdir()
-              if p.is_dir() and (p / "metadata.json").exists()
-          )
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-              out.write(f"compositors={json.dumps(compositors)}\n")
-          print("Discovered compositors:", compositors)
-          PY
+      - name: Verify required tools
+        run: |
+          for tool in bsdtar zstd gh; do
+            if ! command -v "$tool" >/dev/null 2>&1; then
+              echo "Missing required tool: $tool" >&2
+              exit 1
+            fi
+          done
 
-  repack:
-    needs: discover
-    if: needs.discover.outputs.compositors != '[]'
-    strategy:
-      fail-fast: false
-      matrix:
-        compositor: ${{ fromJson(needs.discover.outputs.compositors) }}
-    uses: ./.github/workflows/builder.yml
-    with:
-      compositor: ${{ matrix.compositor }}
-      force: ${{ inputs.force || false }}
-      notify_on_skip: ${{ inputs.notify_on_skip || false }}
-    secrets:
-      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-      TELEGRAM_CHAT_MAPS: ${{ secrets.TELEGRAM_CHAT_MAPS }}
+      - name: Check existing release version
+        id: check_version
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+          GH_TOKEN: ${{ github.token }}
+          COMPOSITOR: ${{ inputs.compositor }}
+          FORCE_BUILD: ${{ inputs.force }}
+        run: |
+          FORCE_ARG=""
+          if [ "${FORCE_BUILD}" = "true" ]; then
+            FORCE_ARG="--force"
+          fi
+          python3 -m packers.release check --compositor "${COMPOSITOR}" ${FORCE_ARG}
+
+      - name: Run repacker
+        id: repack
+        if: steps.check_version.outputs.skip != 'true'
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+          COMPOSITOR: ${{ inputs.compositor }}
+          FORCE_BUILD: ${{ inputs.force }}
+        run: |
+          FORCE_ARG=""
+          if [ "${FORCE_BUILD}" = "true" ]; then
+            FORCE_ARG="--force"
+          fi
+          python3 -m packers.repack --compositor "${COMPOSITOR}" ${FORCE_ARG}
+
+      - name: Check if release is already published after download
+        id: post_check
+        if: steps.check_version.outputs.skip != 'true'
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+          GH_TOKEN: ${{ github.token }}
+          COMPOSITOR: ${{ inputs.compositor }}
+          FORCE_BUILD: ${{ inputs.force }}
+        run: |
+          FORCE_ARG=""
+          if [ "${FORCE_BUILD}" = "true" ]; then
+            FORCE_ARG="--force"
+          fi
+          python3 -m packers.release check --compositor "${COMPOSITOR}" ${FORCE_ARG}
+
+      - name: Publish GitHub Release
+        id: publish_release
+        if: steps.check_version.outputs.skip != 'true' && steps.post_check.outputs.skip != 'true'
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+          GH_TOKEN: ${{ github.token }}
+          COMPOSITOR: ${{ inputs.compositor }}
+        run: |
+          python3 -m packers.release publish --compositor "${COMPOSITOR}"
+
+      - name: Upload build artifacts
+        if: steps.check_version.outputs.skip != 'true' && steps.post_check.outputs.skip != 'true' && always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.compositor }}-build-artifacts
+          path: |
+            sources/${{ inputs.compositor }}/builder/output/*
+            sources/${{ inputs.compositor }}/builder/metadata/*
+            sources/${{ inputs.compositor }}/builder/logs/*
+          if-no-files-found: ignore
+
+      - name: Notify Telegram
+        if: always()
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_MAPS: ${{ secrets.TELEGRAM_CHAT_MAPS }}
+          COMPOSITOR: ${{ inputs.compositor }}
+          NOTIFY_ON_SKIP: ${{ inputs.notify_on_skip }}
+        run: |
+          STATUS="success"
+          if [ "${{ job.status }}" = "failure" ]; then
+            STATUS="failure"
+          elif [ "${{ steps.check_version.outputs.skip }}" = "true" ] || [ "${{ steps.post_check.outputs.skip }}" = "true" ]; then
+            STATUS="skipped"
+          fi
+
+          SKIP_FLAG=""
+          if [ "${NOTIFY_ON_SKIP}" = "true" ]; then
+            SKIP_FLAG="--notify-on-skip"
+          fi
+          python3 -m packers.notify --compositor "${COMPOSITOR}" --status "${STATUS}" ${SKIP_FLAG}
