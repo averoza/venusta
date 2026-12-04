@@ -49,8 +49,6 @@ def main() -> int:
         compositor=args.compositor,
         status=args.status,
         repo_root=repo_root,
-        repo_slug=repo_slug,
-        run_id=run_id,
     )
     results = send_telegram_message(message)
     ok_count = sum(1 for ok in results.values() if ok)
