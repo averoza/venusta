@@ -74,24 +74,23 @@ def send_telegram_message(
     return results
 
 
-def _load_manifest(compositor: str, repo_root: Path) -> dict[str, object]:
-    manifest_path = (
-        repo_root / "sources" / compositor / "builder" / "metadata" / "build-manifest.json"
-    )
-    if not manifest_path.exists():
-        return {}
-    try:
-        return json.loads(manifest_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return {}
-
-
 def format_build_notification(
     compositor: str,
     status: str,
     repo_root: Path,
+    repo_slug: str = "",
+    run_id: str = "",
 ) -> str:
-    manifest = _load_manifest(compositor, repo_root)
+    manifest_path = (
+        repo_root / "sources" / compositor / "builder" / "metadata" / "build-manifest.json"
+    )
+    manifest: dict[str, object] = {}
+    if manifest_path.exists():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            manifest = {}
+
     pkg_name = str(manifest.get("custom_package_name", compositor))
     full_version = str(manifest.get("full_version", "-"))
     sha256 = str(manifest.get("sha256", ""))
@@ -112,23 +111,11 @@ def format_build_notification(
     if sha256:
         lines.append(f"• <b>SHA256:</b> <code>{sha256[:16]}...</code>")
 
-    return "\n".join(lines)
-
-
-def format_action_summary(
-    compositor: str,
-    status: str,
-    repo_root: Path,
-    repo_slug: str = "",
-    run_id: str = "",
-) -> str:
-    manifest = _load_manifest(compositor, repo_root)
-    full_version = str(manifest.get("full_version", "-"))
-    lines = [f"[notify] compositor={compositor} status={status} version={full_version}"]
-
     if repo_slug and status == "success" and full_version != "-":
-        lines.append(f"[notify] release_url=https://github.com/{repo_slug}/releases/tag/{compositor}/{full_version}")
+        release_url = f"https://github.com/{repo_slug}/releases/tag/{compositor}/{full_version}"
+        lines.append(f"• <b>Release:</b> {release_url}")
     elif repo_slug and run_id:
-        lines.append(f"[notify] workflow_log=https://github.com/{repo_slug}/actions/runs/{run_id}")
+        run_url = f"https://github.com/{repo_slug}/actions/runs/{run_id}"
+        lines.append(f"• <b>Workflow Log:</b> {run_url}")
 
     return "\n".join(lines)
