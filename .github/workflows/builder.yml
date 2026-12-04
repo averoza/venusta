@@ -1,0 +1,63 @@
+name: Build Compositor
+
+on:
+  schedule:
+    - cron: "0 1 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Force repack even if version is already released"
+        required: false
+        type: boolean
+        default: false
+      notify_on_skip:
+        description: "Send Telegram notification even when skipped"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    outputs:
+      compositors: ${{ steps.find.outputs.compositors }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Discover compositors
+        id: find
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          sources_dir = Path("sources")
+          compositors = sorted(
+              p.name for p in sources_dir.iterdir()
+              if p.is_dir() and (p / "metadata.json").exists()
+          )
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"compositors={json.dumps(compositors)}\n")
+          print("Discovered compositors:", compositors)
+          PY
+
+  repack:
+    needs: discover
+    if: needs.discover.outputs.compositors != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        compositor: ${{ fromJson(needs.discover.outputs.compositors) }}
+    uses: ./.github/workflows/repack.yml
+    with:
+      compositor: ${{ matrix.compositor }}
+      force: ${{ inputs.force || false }}
+      notify_on_skip: ${{ inputs.notify_on_skip || false }}
+    secrets:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_MAPS: ${{ secrets.TELEGRAM_CHAT_MAPS }}

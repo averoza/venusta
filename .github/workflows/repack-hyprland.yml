@@ -1,0 +1,10 @@
+name: Repack Hyprland
+
+on:
+  workflow_dispatch:
+
+jobs:
+  hyprland:
+    uses: ./.github/workflows/builder.yml
+    with:
+      compositor: hyprland
