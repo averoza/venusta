@@ -1,8 +1,9 @@
 {
   "compositor": "hyprland",
-  "source": "repo",
   "upstream_package": "hyprland",
-  "custom_package_name": "deskter-hyprland",
+  "custom_package_name": "hyprland",
+  "pkgver_suffix": "custom1",
+  "pkgrel": "1",
   "arch": ["x86_64"],
   "pkgdesc": "Repackaged Hyprland binary with custom binaries, services, assets, and default config",
   "url": "https://hyprland.org/",
@@ -12,19 +13,17 @@
   "replaces": ["hyprland"],
   "depends": [],
   "optdepends": [],
-  "pkgbuild": {
-    "enabled": false
-  },
   "binary_renames": {
-    "/usr/bin/Hyprland": "/usr/bin/deskter-compositor"
+    "usr/bin/Hyprland": "usr/bin/hyprland"
   },
   "service_renames": {
-    "/usr/lib/systemd/user/hyprland-session.target": "/usr/lib/systemd/user/deskter-session.target"
+    "usr/lib/systemd/user/hyprland.service": "usr/lib/systemd/user/hyprland.service"
   },
   "asset_mappings": {
     "assets/wall-0.png": "/usr/share/hypr/wall-0.png",
     "assets/wall-1.png": "/usr/share/hypr/wall-1.png",
-    "assets/wall-2.png": "/usr/share/hypr/wall-2.png"
+    "assets/wall-2.png": "/usr/share/hypr.png",
+    "assets/logo.svg": "usr/share/pixmaps/hyprland.svg"
   },
   "config_mappings": {
     "config/hyprland.lua": "/usr/share/hypr/hyprland.lua"

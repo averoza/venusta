@@ -1,11 +1,8 @@
 from __future__ import annotations
 
-import json
-import os
 import re
 import shutil
 import subprocess
-import urllib.parse
 import urllib.request
 from html.parser import HTMLParser
 from pathlib import Path
@@ -14,8 +11,6 @@ ARCH_MIRROR_REPOS = [
     "https://geo.mirror.pkgbuild.com/extra/os/x86_64/",
     "https://geo.mirror.pkgbuild.com/core/os/x86_64/",
 ]
-AUR_RPC_URL = "https://aur.archlinux.org/rpc/v5/info"
-AUR_GIT_BASE = "https://aur.archlinux.org"
 
 
 class _HrefParser(HTMLParser):
@@ -137,136 +132,13 @@ def _download_via_mirror(package_name: str, cache_dir: Path, log_file: Path) -> 
     return target_path
 
 
-def _fetch_aur_info(package_name: str, log_file: Path) -> dict[str, object]:
-    query = urllib.parse.urlencode({"arg[]": package_name})
-    url = f"{AUR_RPC_URL}?{query}"
-    with urllib.request.urlopen(url, timeout=30) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-    results = data.get("results") or []
-    if not results:
-        raise FileNotFoundError(f"AUR package '{package_name}' not found via RPC")
-    info = results[0]
-    with log_file.open("a", encoding="utf-8") as f:
-        f.write(f"[aur] rpc version for {package_name}: {info.get('Version')}\n")
-    return info
-
-
-def _run_makepkg(build_dir: Path, package_name: str, cache_dir: Path, log_file: Path) -> Path:
-    makepkg_bin = shutil.which("makepkg")
-    if not makepkg_bin:
-        raise RuntimeError(
-            f"Package '{package_name}' requires 'makepkg' (run inside an Arch Linux container/runner)"
-        )
-
-    env = os.environ.copy()
-    env["PKGDEST"] = str(cache_dir)
-    makepkg_cmd = [makepkg_bin, "-s", "--noconfirm", "--skippgpcheck"]
-    if os.geteuid() == 0:
-        makepkg_cmd.append("--asroot")
-
-    p_build = subprocess.run(
-        makepkg_cmd,
-        cwd=build_dir,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    with log_file.open("a", encoding="utf-8") as f:
-        f.write(f"$ {' '.join(makepkg_cmd)}\n{p_build.stdout}\n{p_build.stderr}\n")
-    if p_build.returncode != 0:
-        raise RuntimeError(f"Failed to build '{package_name}' via makepkg: {p_build.stderr}")
-
-    pattern = re.compile(
-        rf"^{re.escape(package_name)}-[0-9].*\.pkg\.tar\.(?:zst|xz|gz|bz2|lz4|lzo)$"
-    )
-    built = [
-        p
-        for p in cache_dir.iterdir()
-        if p.is_file() and not p.name.endswith(".sig") and pattern.match(p.name)
-    ]
-    if not built:
-        raise FileNotFoundError(f"makepkg finished but no archive found for '{package_name}' in {cache_dir}")
-    return _pick_latest_archive(built, package_name)
-
-
-def _download_and_build_aur(
-    package_name: str,
-    cache_dir: Path,
-    log_file: Path,
-    custom_pkgbuild: Path | None = None,
-) -> Path:
-    git_bin = shutil.which("git")
-    if not git_bin:
-        raise RuntimeError(f"AUR source '{package_name}' requires 'git'")
-
-    aur_src_dir = cache_dir / f"aur-{package_name}"
-    repo_url = f"{AUR_GIT_BASE}/{package_name}.git"
-
-    if aur_src_dir.exists():
-        shutil.rmtree(aur_src_dir)
-
-    clone_cmd = [git_bin, "clone", "--depth", "1", repo_url, str(aur_src_dir)]
-    p_clone = subprocess.run(clone_cmd, capture_output=True, text=True, check=False)
-    with log_file.open("a", encoding="utf-8") as f:
-        f.write(f"$ {' '.join(clone_cmd)}\n{p_clone.stdout}\n{p_clone.stderr}\n")
-    if p_clone.returncode != 0:
-        raise RuntimeError(f"Failed to clone AUR repo '{repo_url}': {p_clone.stderr}")
-
-    if custom_pkgbuild is not None:
-        shutil.copy2(custom_pkgbuild, aur_src_dir / "PKGBUILD")
-        with log_file.open("a", encoding="utf-8") as f:
-            f.write(f"[pkgbuild] applied custom PKGBUILD from {custom_pkgbuild} to {aur_src_dir / 'PKGBUILD'}\n")
-
-    return _run_makepkg(aur_src_dir, package_name, cache_dir, log_file)
-
-
-def _build_from_custom_pkgbuild(
-    package_name: str,
-    custom_pkgbuild: Path,
-    cache_dir: Path,
-    log_file: Path,
-) -> Path:
-    build_work_dir = cache_dir / f"pkgbuild-{package_name}"
-    if build_work_dir.exists():
-        shutil.rmtree(build_work_dir)
-    build_work_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(custom_pkgbuild, build_work_dir / "PKGBUILD")
-
-    with log_file.open("a", encoding="utf-8") as f:
-        f.write(f"[pkgbuild] building custom PKGBUILD from {custom_pkgbuild}\n")
-
-    return _run_makepkg(build_work_dir, package_name, cache_dir, log_file)
-
-
 def download_upstream_package(
     package_name: str,
     cache_dir: Path,
     log_file: Path,
-    source_type: str = "repo",
-    custom_pkgbuild: Path | None = None,
-    build_with_custom_pkgbuild: bool = False,
 ) -> Path:
     cache_dir.mkdir(parents=True, exist_ok=True)
     log_file.parent.mkdir(parents=True, exist_ok=True)
-
-    if source_type == "aur":
-        _fetch_aur_info(package_name, log_file)
-        selected = _download_and_build_aur(
-            package_name,
-            cache_dir,
-            log_file,
-            custom_pkgbuild=custom_pkgbuild if build_with_custom_pkgbuild else None,
-        )
-        with log_file.open("a", encoding="utf-8") as f:
-            f.write(f"[downloader] selected AUR archive: {selected.name}\n")
-        return selected
-
-    if build_with_custom_pkgbuild and custom_pkgbuild is not None:
-        selected = _build_from_custom_pkgbuild(package_name, custom_pkgbuild, cache_dir, log_file)
-        with log_file.open("a", encoding="utf-8") as f:
-            f.write(f"[downloader] selected custom PKGBUILD archive: {selected.name}\n")
-        return selected
 
     used_pacman = _download_via_pacman(package_name, cache_dir, log_file)
     if not used_pacman:

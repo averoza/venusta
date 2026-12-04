@@ -1,151 +1,139 @@
 from __future__ import annotations
 
-import re
+import hashlib
+import os
 import subprocess
+import time
 from pathlib import Path
-from typing import Any
 
 from packers.core.metadata import CompositorMetadata
 from packers.core.versioning import PackageVersion
 
 
-def _format_bash_value(value: Any) -> str:
-    if isinstance(value, list):
-        items = " ".join(f'"{str(v).replace(chr(34), chr(92) + chr(34))}"' for v in value)
-        return f"({items})"
-    if isinstance(value, bool):
-        return "1" if value else "0"
-    escaped = str(value).replace("\\", "\\\\").replace('"', '\\"')
-    return f'"{escaped}"'
+def _calc_installed_size(staging_dir: Path) -> int:
+    total = 0
+    for root, _, files in os.walk(staging_dir):
+        for name in files:
+            if name in {".PKGINFO", ".MTREE", ".BUILDINFO", ".INSTALL"}:
+                continue
+            p = Path(root) / name
+            if p.is_symlink():
+                continue
+            total += p.stat().st_size
+    return total
 
 
-def _apply_pkgbuild_vars(content: str, assignments: dict[str, Any]) -> str:
-    updated = content
-    for key, val in assignments.items():
-        rendered = f"{key}={_format_bash_value(val)}"
-        pattern = re.compile(rf"^\s*{re.escape(key)}=\(.*?\)|^\s*{re.escape(key)}=.*$", re.MULTILINE)
-        if pattern.search(updated):
-            updated = pattern.sub(rendered, updated, count=1)
-        else:
-            updated = f"{rendered}\n{updated}"
-    return updated
+def write_pkginfo(staging_dir: Path, meta: CompositorMetadata, version: PackageVersion) -> Path:
+    pkginfo_path = staging_dir / ".PKGINFO"
+    installed_size = _calc_installed_size(staging_dir)
+    builddate = int(time.time())
+
+    lines = [
+        f"pkgname = {meta.custom_package_name}",
+        f"pkgbase = {meta.custom_package_name}",
+        "xdata = pkgtype=pkg",
+        f"pkgver = {version.full_version}",
+        f"pkgdesc = {meta.pkgdesc}",
+        f"url = {meta.url}",
+        f"builddate = {builddate}",
+        "packager = Repackager <noreply@example.local>",
+        f"size = {installed_size}",
+        f"arch = {meta.arch[0]}",
+    ]
+
+    for lic in meta.license:
+        lines.append(f"license = {lic}")
+    for item in meta.replaces:
+        lines.append(f"replaces = {item}")
+    for item in meta.conflicts:
+        lines.append(f"conflict = {item}")
+    for item in meta.provides:
+        lines.append(f"provides = {item}")
+    for item in meta.depends:
+        lines.append(f"depend = {item}")
+    for item in meta.optdepends:
+        lines.append(f"optdepend = {item}")
+
+    pkginfo_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return pkginfo_path
+
+
+def write_mtree(staging_dir: Path, log_file: Path) -> Path:
+    mtree_path = staging_dir / ".MTREE"
+    entries = []
+    for root, dirs, files in os.walk(staging_dir):
+        dirs.sort()
+        files.sort()
+        rel_root = Path(root).relative_to(staging_dir)
+        for name in files:
+            if name == ".MTREE":
+                continue
+            full_path = Path(root) / name
+            rel_path = f"./{rel_root / name}" if str(rel_root) != "." else f"./{name}"
+            st = full_path.lstat()
+            mode = oct(st.st_mode & 0o7777)[2:]
+            uid = st.st_uid
+            gid = st.st_gid
+            if full_path.is_symlink():
+                link_target = os.readlink(full_path)
+                entries.append(
+                    f"{rel_path} type=link uid={uid} gid={gid} mode={mode} time={int(st.st_mtime)}.0 link={link_target}"
+                )
+            else:
+                data = full_path.read_bytes()
+                sha256 = hashlib.sha256(data).hexdigest()
+                md5 = hashlib.md5(data).hexdigest()
+                entries.append(
+                    f"{rel_path} type=file uid={uid} gid={gid} mode={mode} "
+                    f"time={int(st.st_mtime)}.0 size={st.st_size} md5digest={md5} sha256digest={sha256}"
+                )
+
+    mtree_content = "#mtree\n" + "\n".join(entries) + "\n"
+    mtree_path.write_bytes(mtree_content.encode("utf-8"))
+
+    gz_path = staging_dir / ".MTREE.gz"
+    cmd = ["gzip", "-n", "-f", "-c", str(mtree_path)]
+    proc = subprocess.run(cmd, capture_output=True, check=False)
+    with log_file.open("a", encoding="utf-8") as log:
+        log.write(f"[mtree] wrote {len(entries)} entries\n")
+    if proc.returncode == 0:
+        gz_path.write_bytes(proc.stdout)
+        mtree_path.unlink(missing_ok=True)
+        gz_path.rename(mtree_path)
+    return mtree_path
 
 
 def generate_pkgbuild(
     builder_dir: Path,
     meta: CompositorMetadata,
     version: PackageVersion,
-    source_dir: Path | None = None,
 ) -> Path:
-    pkgbuild_out = builder_dir / "PKGBUILD"
-    attrs = meta.effective_pkg_attrs()
+    def _fmt_array(items: list[str]) -> str:
+        return " ".join(f'"{x}"' for x in items)
 
-    assignments: dict[str, Any] = {
-        "pkgname": meta.custom_package_name,
-        "pkgver": version.custom_pkgver,
-        "pkgrel": version.pkgrel,
-        "arch": meta.arch,
-        **attrs,
-    }
+    pkgbuild_path = builder_dir / "PKGBUILD"
+    content = f"""# Maintainer: Automated Repackager
+pkgname={meta.custom_package_name}
+pkgver={version.custom_pkgver.replace('-', '_')}
+pkgrel={version.pkgrel}
+pkgdesc="{meta.pkgdesc}"
+arch=({_fmt_array(meta.arch)})
+url="{meta.url}"
+license=({_fmt_array(meta.license)})
+provides=({_fmt_array(meta.provides)})
+conflicts=({_fmt_array(meta.conflicts)})
+replaces=({_fmt_array(meta.replaces)})
+depends=({_fmt_array(meta.depends)})
+optdepends=({_fmt_array(meta.optdepends)})
 
-    custom_pkgbuild_path: Path | None = None
-    if source_dir is not None and meta.pkgbuild.enabled:
-        candidate = source_dir / meta.pkgbuild.source
-        if not candidate.exists():
-            raise FileNotFoundError(f"Custom PKGBUILD not found at {candidate}")
-        custom_pkgbuild_path = candidate
-
-    if custom_pkgbuild_path is not None:
-        raw_content = custom_pkgbuild_path.read_text(encoding="utf-8")
-        rendered = _apply_pkgbuild_vars(raw_content, assignments)
-        pkgbuild_out.write_text(rendered, encoding="utf-8")
-        return pkgbuild_out
-
-    pkgdesc = str(attrs.get("pkgdesc") or f"Repacked {meta.upstream_package} ({meta.compositor})")
-    url = str(attrs.get("url") or "https://archlinux.org/")
-    licenses = attrs.get("license") or ["custom"]
-
-    lines = [
-        f"# Generated for {meta.compositor}",
-        f'pkgname="{meta.custom_package_name}"',
-        f'pkgver="{version.custom_pkgver}"',
-        f'pkgrel="{version.pkgrel}"',
-        f'pkgdesc="{pkgdesc.replace(chr(34), chr(92) + chr(34))}"',
-        f'arch=({" ".join(f"{a!r}" for a in meta.arch)})',
-        f'url="{url.replace(chr(34), chr(92) + chr(34))}"',
-        f"license={_format_bash_value(licenses)}",
-    ]
-
-    for extra_key in ("provides", "conflicts", "replaces", "depends", "optdepends"):
-        if attrs.get(extra_key):
-            lines.append(f"{extra_key}={_format_bash_value(attrs[extra_key])}")
-
-    lines.extend([
-        "",
-        "package() {",
-        '  bsdtar -xf "${srcdir}/package.tar.zst" -C "${pkgdir}"',
-        "}",
-    ])
-    pkgbuild_out.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    return pkgbuild_out
-
-
-def write_pkginfo(staging_dir: Path, meta: CompositorMetadata, version: PackageVersion) -> Path:
-    pkginfo_path = staging_dir / ".PKGINFO"
-    existing_lines: list[str] = []
-    if pkginfo_path.exists():
-        existing_lines = pkginfo_path.read_text(encoding="utf-8", errors="replace").splitlines()
-
-    attrs = meta.effective_pkg_attrs()
-    skip_keys = {"pkgname", "pkgver", "arch"}
-    for key in attrs:
-        normalized = key.rstrip("s") if key in {"depends", "optdepends"} else key
-        skip_keys.add(normalized)
-
-    filtered = [
-        line for line in existing_lines
-        if not any(line.startswith(f"{k} = ") for k in skip_keys)
-    ]
-
-    header = [
-        f"pkgname = {meta.custom_package_name}",
-        f"pkgver = {version.full_version}",
-        f"arch = {meta.arch[0]}",
-    ]
-
-    attr_lines: list[str] = []
-    for key, val in attrs.items():
-        if key in {"pkgdesc", "url"} and isinstance(val, (str, int, float)):
-            attr_lines.append(f"{key} = {val}")
-        elif key in {"license", "provides", "conflicts", "replaces"} and isinstance(val, list):
-            for item in val:
-                attr_lines.append(f"{key} = {item}")
-        elif key in {"depends", "depend"} and isinstance(val, list):
-            for item in val:
-                attr_lines.append(f"depend = {item}")
-        elif key in {"optdepends", "optdepend"} and isinstance(val, list):
-            for item in val:
-                attr_lines.append(f"optdepend = {item}")
-
-    pkginfo_path.write_text("\n".join(header + attr_lines + filtered) + "\n", encoding="utf-8")
-    return pkginfo_path
-
-
-def write_mtree(staging_dir: Path, log_file: Path) -> Path:
-    mtree_path = staging_dir / ".MTREE"
-    cmd = [
-        "bsdtar",
-        "-czf",
-        str(mtree_path),
-        "--format=mtree",
-        "--options=!all,type,time,size,md5,sha256,link",
-        "-C",
-        str(staging_dir),
-        ".",
-    ]
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
-    with log_file.open("a", encoding="utf-8") as log:
-        log.write(f"$ {' '.join(cmd)}\n{proc.stdout}\n{proc.stderr}\n")
-    if proc.returncode != 0:
-        raise RuntimeError(f"Failed to generate .MTREE: {proc.stderr}")
-    return mtree_path
+package() {{
+  local staging_dir="${{srcdir}}/../package"
+  if [ ! -d "${{staging_dir}}" ]; then
+    staging_dir="{builder_dir}/package"
+  fi
+  cp -a "${{staging_dir}}/." "${{pkgdir}}/"
+  rm -f "${{pkgdir}}/.PKGINFO" "${{pkgdir}}/.MTREE" "${{pkgdir}}/.BUILDINFO" "${{pkgdir}}/.INSTALL"
+}}
+"""
+    pkgbuild_path.write_text(content, encoding="utf-8")
+    return pkgbuild_path
