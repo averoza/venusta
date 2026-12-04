@@ -78,7 +78,7 @@ def repack_compositor(compositor_name: str, repo_root: Path) -> dict[str, object
 
     _run_compositor_hook(source_dir / "scripts" / "repack.py", staging_dir, builder_dir, log_file)
 
-    version = build_version(archive_path.name, meta.upstream_package, meta.pkgver_suffix, meta.pkgrel)
+    version = build_version(archive_path.name, meta.upstream_package)
     pkginfo_file = write_pkginfo(staging_dir, meta, version)
     mtree_file = write_mtree(staging_dir, log_file)
     generate_pkgbuild(builder_dir, meta, version)
@@ -112,6 +112,7 @@ def repack_compositor(compositor_name: str, repo_root: Path) -> dict[str, object
         "upstream_package": meta.upstream_package,
         "custom_package_name": meta.custom_package_name,
         "upstream_pkgver": version.upstream_pkgver,
+        "upstream_pkgrel": version.upstream_pkgrel,
         "custom_pkgver": version.custom_pkgver,
         "pkgrel": version.pkgrel,
         "full_version": version.full_version,

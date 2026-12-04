@@ -2,8 +2,6 @@
   "compositor": "hyprland",
   "upstream_package": "hyprland",
   "custom_package_name": "hyprland",
-  "pkgver_suffix": "custom1",
-  "pkgrel": "1",
   "arch": ["x86_64"],
   "pkgdesc": "Repackaged Hyprland binary with custom binaries, services, assets, and default config",
   "url": "https://hyprland.org/",

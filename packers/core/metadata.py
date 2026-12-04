@@ -11,8 +11,6 @@ class CompositorMetadata:
     compositor: str
     upstream_package: str
     custom_package_name: str
-    pkgver_suffix: str = "custom1"
-    pkgrel: str = "1"
     arch: list[str] = field(default_factory=lambda: ["x86_64"])
     pkgdesc: str = ""
     url: str = ""
@@ -34,8 +32,6 @@ class CompositorMetadata:
             compositor=data["compositor"],
             upstream_package=data["upstream_package"],
             custom_package_name=data["custom_package_name"],
-            pkgver_suffix=data.get("pkgver_suffix", "custom1"),
-            pkgrel=str(data.get("pkgrel", "1")),
             arch=data.get("arch", ["x86_64"]),
             pkgdesc=data.get("pkgdesc", f"Repackaged {data['upstream_package']}"),
             url=data.get("url", ""),

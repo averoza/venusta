@@ -2,8 +2,6 @@
   "compositor": "niri",
   "upstream_package": "niri",
   "custom_package_name": "niri",
-  "pkgver_suffix": "custom1",
-  "pkgrel": "1",
   "arch": ["x86_64"],
   "pkgdesc": "Repackaged Niri binary with custom binaries, services, assets, and default config",
   "url": "https://github.com/YaLTeR/niri",
