@@ -1,4 +1,4 @@
-name: Scheduled Repack Compositors
+name: Scheduled Repack
 
 on:
   schedule:

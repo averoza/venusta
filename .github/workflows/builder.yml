@@ -1,4 +1,4 @@
-name: Repack Compositor Builder
+name: Build All Compositor 
 
 on:
   workflow_call:
