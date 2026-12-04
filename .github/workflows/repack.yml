@@ -1,4 +1,4 @@
-name: Repack All Discovered Compositors
+name: Repack All Compositors
 
 on:
   workflow_dispatch:

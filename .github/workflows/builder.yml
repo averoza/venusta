@@ -1,4 +1,4 @@
-name: Reusable Compositor Builder
+name: Repack Compositor Builder
 
 on:
   workflow_call:
@@ -6,57 +6,89 @@ on:
       compositor:
         required: true
         type: string
+      force:
+        required: false
+        type: boolean
+        default: false
+  workflow_dispatch:
+    inputs:
+      compositor:
+        required: true
+        type: string
+      force:
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
 
-      - name: Setup Arch Linux container & run repack
-        shell: bash
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify required tools
         run: |
-          set -euo pipefail
-          COMP="${{ inputs.compositor }}"
+          for tool in bsdtar zstd gh; do
+            if ! command -v "$tool" >/dev/null 2>&1; then
+              echo "Missing required tool: $tool" >&2
+              exit 1
+            fi
+          done
 
-          docker run --rm \
-            -v "${{ github.workspace }}:/work" \
-            -w /work \
-            archlinux:base-devel \
-            bash -lc "
-              set -euo pipefail
-              pacman -Syu --noconfirm python zstd libarchive jq
-              PYTHONPATH=/work python3 -m packers.repack --compositor \"${COMP}\"
-            "
+      - name: Check existing release version
+        id: check_version
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+          GH_TOKEN: ${{ github.token }}
+          COMPOSITOR: ${{ inputs.compositor }}
+          FORCE_BUILD: ${{ inputs.force }}
+        run: |
+          FORCE_ARG=""
+          if [ "${FORCE_BUILD}" = "true" ]; then
+            FORCE_ARG="--force"
+          fi
+          python3 -m packers.release check --compositor "${COMPOSITOR}" ${FORCE_ARG}
 
-      - name: Upload build artifacts from sources/<compositor>/builder
+      - name: Run repacker
+        id: repack
+        if: steps.check_version.outputs.skip != 'true'
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+          COMPOSITOR: ${{ inputs.compositor }}
+          FORCE_BUILD: ${{ inputs.force }}
+        run: |
+          FORCE_ARG=""
+          if [ "${FORCE_BUILD}" = "true" ]; then
+            FORCE_ARG="--force"
+          fi
+          python3 -m packers.repack --compositor "${COMPOSITOR}" ${FORCE_ARG}
+
+      - name: Publish GitHub Release
+        id: publish_release
+        if: steps.check_version.outputs.skip != 'true'
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+          GH_TOKEN: ${{ github.token }}
+          COMPOSITOR: ${{ inputs.compositor }}
+        run: |
+          python3 -m packers.release publish --compositor "${COMPOSITOR}"
+
+      - name: Upload build artifacts
+        if: steps.check_version.outputs.skip != 'true' && always()
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ inputs.compositor }}-builder-artifacts
+          name: ${{ inputs.compositor }}-build-artifacts
           path: |
-            sources/${{ inputs.compositor }}/builder/PKGBUILD
-            sources/${{ inputs.compositor }}/builder/output/*.pkg.tar.zst
+            sources/${{ inputs.compositor }}/builder/output/*
             sources/${{ inputs.compositor }}/builder/metadata/*
             sources/${{ inputs.compositor }}/builder/logs/*
-          if-no-files-found: error
-
-      - name: Publish GitHub Release with version & SHA256
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          COMP="${{ inputs.compositor }}"
-          MANIFEST="sources/${COMP}/builder/metadata/build-manifest.json"
-          FULL_VER=$(jq -r '.full_version' "${MANIFEST}")
-          SHA_FILE=$(ls sources/${COMP}/builder/metadata/*.sha256 | head -n 1)
-          PKG_FILE=$(ls sources/${COMP}/builder/output/*.pkg.tar.zst | head -n 1)
-          TAG="${COMP}-v${FULL_VER}"
-
-          gh release create "${TAG}" "${PKG_FILE}" "${SHA_FILE}" "${MANIFEST}" \
-            --title "${COMP} ${FULL_VER}" \
-            --notes-file "${SHA_FILE}"
+          if-no-files-found: ignore
