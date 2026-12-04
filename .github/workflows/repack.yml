@@ -1,4 +1,4 @@
-name: Repack Compositor 
+name: Repack Compositor
 
 on:
   workflow_call:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import subprocess
@@ -28,7 +29,31 @@ def _run_compositor_hook(hook_path: Path, staging_dir: Path, builder_dir: Path, 
             module.post_modify(staging_dir=staging_dir, builder_dir=builder_dir, log_file=log_file)
 
 
-def repack_compositor(compositor_name: str, repo_root: Path) -> dict[str, object]:
+def _is_same_version_built(
+    manifest_path: Path,
+    output_pkg: Path,
+    expected_full_version: str,
+) -> dict[str, object] | None:
+    if not output_pkg.exists() or not manifest_path.exists():
+        return None
+    try:
+        existing = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+
+    if existing.get("full_version") != expected_full_version:
+        return None
+
+    expected_sha256 = existing.get("sha256")
+    if isinstance(expected_sha256, str) and expected_sha256:
+        actual_sha256 = hashlib.sha256(output_pkg.read_bytes()).hexdigest()
+        if actual_sha256 != expected_sha256:
+            return None
+
+    return existing
+
+
+def repack_compositor(compositor_name: str, repo_root: Path, force: bool = False) -> dict[str, object]:
     source_dir = repo_root / "sources" / compositor_name
     meta_path = source_dir / "metadata.json"
     if not meta_path.exists():
@@ -50,6 +75,23 @@ def repack_compositor(compositor_name: str, repo_root: Path) -> dict[str, object
     log_file.write_text(f"=== Repacking {compositor_name} ===\n", encoding="utf-8")
 
     archive_path = download_upstream_package(meta.upstream_package, cache_dir, log_file)
+    version = build_version(archive_path.name, meta.upstream_package)
+
+    pkg_filename = f"{meta.custom_package_name}-{version.full_version}-{meta.arch[0]}.pkg.tar.zst"
+    output_pkg = output_dir / pkg_filename
+    manifest_path = meta_out_dir / "build-manifest.json"
+
+    existing_manifest = None if force else _is_same_version_built(manifest_path, output_pkg, version.full_version)
+    if existing_manifest is not None:
+        with log_file.open("a", encoding="utf-8") as log:
+            log.write(
+                f"[skip] version {version.full_version} already built at {output_pkg.relative_to(repo_root)}\n"
+            )
+        return {
+            **existing_manifest,
+            "skipped": True,
+        }
+
     extract_package(archive_path, staging_dir, log_file)
 
     if meta.binary_renames:
@@ -78,7 +120,6 @@ def repack_compositor(compositor_name: str, repo_root: Path) -> dict[str, object
 
     _run_compositor_hook(source_dir / "scripts" / "repack.py", staging_dir, builder_dir, log_file)
 
-    version = build_version(archive_path.name, meta.upstream_package)
     pkginfo_file = write_pkginfo(staging_dir, meta, version)
     mtree_file = write_mtree(staging_dir, log_file)
     generate_pkgbuild(builder_dir, meta, version)
@@ -87,9 +128,6 @@ def repack_compositor(compositor_name: str, repo_root: Path) -> dict[str, object
         raise FileNotFoundError(f".PKGINFO was not created in staging directory: {pkginfo_file}")
     if not mtree_file.exists():
         raise FileNotFoundError(f".MTREE was not created in staging directory: {mtree_file}")
-
-    pkg_filename = f"{meta.custom_package_name}-{version.full_version}-{meta.arch[0]}.pkg.tar.zst"
-    output_pkg = output_dir / pkg_filename
 
     pack_cmd = ["bsdtar", "-cf", "-", "-C", str(staging_dir), "."]
     zstd_cmd = ["zstd", "-T0", "-19", "-o", str(output_pkg)]
@@ -107,7 +145,7 @@ def repack_compositor(compositor_name: str, repo_root: Path) -> dict[str, object
 
     validation = validate_package(output_pkg, meta_out_dir, log_file)
 
-    manifest = {
+    manifest: dict[str, object] = {
         "compositor": meta.compositor,
         "upstream_package": meta.upstream_package,
         "custom_package_name": meta.custom_package_name,
@@ -118,7 +156,7 @@ def repack_compositor(compositor_name: str, repo_root: Path) -> dict[str, object
         "full_version": version.full_version,
         "output_package": str(output_pkg.relative_to(repo_root)),
         "sha256": validation["sha256"],
+        "skipped": False,
     }
-    manifest_path = meta_out_dir / "build-manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     return manifest

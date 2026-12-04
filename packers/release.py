@@ -10,20 +10,24 @@ from pathlib import Path
 from packers.core.release import format_release_tag, is_version_released, publish_github_release
 
 
-def _detect_cached_version(compositor: str, upstream_pkg: str) -> str:
-    cache_dir = Path(f"/tmp/pkg-cache-{compositor}")
-    if not cache_dir.exists():
-        return ""
+def _detect_cached_version(repo_root: Path, compositor: str, upstream_pkg: str) -> str:
+    cache_dirs = [
+        repo_root / "sources" / compositor / "builder" / ".cache",
+        Path(f"/tmp/pkg-cache-{compositor}"),
+    ]
     pattern = re.compile(
         rf"^{re.escape(upstream_pkg)}-(.+?-[^-]+)-[^-]+\.pkg\.tar\.(?:zst|xz|gz|bz2|lz4|lzo)$"
     )
     matches: list[str] = []
-    for item in cache_dir.iterdir():
-        if not item.is_file() or item.name.endswith(".sig"):
+    for cache_dir in cache_dirs:
+        if not cache_dir.exists() or not cache_dir.is_dir():
             continue
-        m = pattern.match(item.name)
-        if m:
-            matches.append(m.group(1))
+        for item in cache_dir.iterdir():
+            if not item.is_file() or item.name.endswith(".sig"):
+                continue
+            m = pattern.match(item.name)
+            if m:
+                matches.append(m.group(1))
     return sorted(matches)[-1] if matches else ""
 
 
@@ -39,10 +43,13 @@ def _write_github_output(payload: dict[str, str]) -> None:
 
 def cmd_check(args: argparse.Namespace, repo_root: Path) -> int:
     meta_path = repo_root / "sources" / args.compositor / "metadata.json"
+    if not meta_path.exists():
+        raise FileNotFoundError(f"metadata.json not found for compositor '{args.compositor}' at {meta_path}")
+
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
     upstream_pkg = str(meta["upstream_package"])
 
-    full_version = _detect_cached_version(args.compositor, upstream_pkg)
+    full_version = _detect_cached_version(repo_root, args.compositor, upstream_pkg)
     tag_name = format_release_tag(args.compositor, full_version) if full_version else ""
     released = is_version_released(args.compositor, full_version) if full_version else False
     skip = "true" if (released and not args.force) else "false"
