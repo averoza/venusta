@@ -1,2 +1,2 @@
-# deskter
-blackbird linux hyprland package build
+# venusta
+Averoza linux compositor package build
