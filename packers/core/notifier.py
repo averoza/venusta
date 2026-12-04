@@ -90,6 +90,8 @@ def format_build_notification(
     compositor: str,
     status: str,
     repo_root: Path,
+    repo_slug: str = "",
+    run_id: str = "",
 ) -> str:
     manifest = _load_manifest(compositor, repo_root)
     pkg_name = str(manifest.get("custom_package_name", compositor))
@@ -112,6 +114,13 @@ def format_build_notification(
     if sha256:
         lines.append(f"• <b>SHA256:</b> <code>{sha256[:16]}...</code>")
 
+    if repo_slug and status == "success" and full_version != "-":
+        release_url = f"https://github.com/{repo_slug}/releases/tag/{compositor}/{full_version}"
+        lines.append(f"• <b>Release:</b> <a href=\"{release_url}\">{compositor}/{full_version}</a>")
+    elif repo_slug and run_id:
+        run_url = f"https://github.com/{repo_slug}/actions/runs/{run_id}"
+        lines.append(f"• <b>Workflow Log:</b> <a href=\"{run_url}\">Run #{run_id}</a>")
+
     return "\n".join(lines)
 
 
@@ -127,7 +136,9 @@ def format_action_summary(
     lines = [f"[notify] compositor={compositor} status={status} version={full_version}"]
 
     if repo_slug and status == "success" and full_version != "-":
-        lines.append(f"[notify] release_url=https://github.com/{repo_slug}/releases/tag/{compositor}/{full_version}")
+        lines.append(
+            f"[notify] release_url=https://github.com/{repo_slug}/releases/tag/{compositor}/{full_version}"
+        )
     elif repo_slug and run_id:
         lines.append(f"[notify] workflow_log=https://github.com/{repo_slug}/actions/runs/{run_id}")
 

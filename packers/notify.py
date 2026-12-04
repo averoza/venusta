@@ -5,7 +5,11 @@ import os
 import sys
 from pathlib import Path
 
-from packers.core.notifier import format_build_notification, send_telegram_message
+from packers.core.notifier import (
+    format_action_summary,
+    format_build_notification,
+    send_telegram_message,
+)
 
 
 def main() -> int:
@@ -31,6 +35,15 @@ def main() -> int:
     repo_root = Path(__file__).resolve().parent.parent
     repo_slug = os.environ.get("GITHUB_REPOSITORY", "")
     run_id = os.environ.get("GITHUB_RUN_ID", "")
+
+    summary = format_action_summary(
+        compositor=args.compositor,
+        status=args.status,
+        repo_root=repo_root,
+        repo_slug=repo_slug,
+        run_id=run_id,
+    )
+    print(summary)
 
     message = format_build_notification(
         compositor=args.compositor,
