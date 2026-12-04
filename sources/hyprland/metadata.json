@@ -1,0 +1,29 @@
+{
+  "compositor": "hyprland",
+  "upstream_package": "hyprland",
+  "custom_package_name": "hyprland",
+  "pkgver_suffix": "custom1",
+  "pkgrel": "1",
+  "arch": ["x86_64"],
+  "pkgdesc": "Repackaged Hyprland binary with custom binaries, services, assets, and default config",
+  "url": "https://hyprland.org/",
+  "license": ["BSD-3-Clause"],
+  "provides": ["hyprland"],
+  "conflicts": ["hyprland"],
+  "replaces": ["hyprland"],
+  "depends": [],
+  "optdepends": [],
+  "binary_renames": {
+    "usr/bin/Hyprland": "usr/bin/hyprland"
+  },
+  "service_renames": {},
+  "asset_mappings": {
+    "assets/wall-0.png": "/usr/share/hypr/wall-0.png",
+    "assets/wall-1.png": "/usr/share/hypr/wall-1.png",
+    "assets/wall-2.png": "/usr/share/hypr.png",
+    "assets/logo.svg": "usr/share/pixmaps/hyprland.svg"
+  },
+  "config_mappings": {
+    "config/hyprland.lua": "/usr/share/hypr/hyprland.lua"
+  }
+}

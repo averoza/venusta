@@ -1,0 +1,62 @@
+name: Reusable Compositor Builder
+
+on:
+  workflow_call:
+    inputs:
+      compositor:
+        required: true
+        type: string
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Arch Linux container & run repack
+        shell: bash
+        run: |
+          set -euo pipefail
+          COMP="${{ inputs.compositor }}"
+
+          docker run --rm \
+            -v "${{ github.workspace }}:/work" \
+            -w /work \
+            archlinux:base-devel \
+            bash -lc "
+              set -euo pipefail
+              pacman -Syu --noconfirm python zstd libarchive jq
+              PYTHONPATH=/work python3 -m packers.repack --compositor \"${COMP}\"
+            "
+
+      - name: Upload build artifacts from sources/<compositor>/builder
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.compositor }}-builder-artifacts
+          path: |
+            sources/${{ inputs.compositor }}/builder/PKGBUILD
+            sources/${{ inputs.compositor }}/builder/output/*.pkg.tar.zst
+            sources/${{ inputs.compositor }}/builder/metadata/*
+            sources/${{ inputs.compositor }}/builder/logs/*
+          if-no-files-found: error
+
+      - name: Publish GitHub Release with version & SHA256
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          COMP="${{ inputs.compositor }}"
+          MANIFEST="sources/${COMP}/builder/metadata/build-manifest.json"
+          FULL_VER=$(jq -r '.full_version' "${MANIFEST}")
+          SHA_FILE=$(ls sources/${COMP}/builder/metadata/*.sha256 | head -n 1)
+          PKG_FILE=$(ls sources/${COMP}/builder/output/*.pkg.tar.zst | head -n 1)
+          TAG="${COMP}-v${FULL_VER}"
+
+          gh release create "${TAG}" "${PKG_FILE}" "${SHA_FILE}" "${MANIFEST}" \
+            --title "${COMP} ${FULL_VER}" \
+            --notes-file "${SHA_FILE}"

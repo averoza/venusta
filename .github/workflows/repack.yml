@@ -1,74 +1,24 @@
-name: Build Deskter
+name: Repack All Discovered Compositors
 
 on:
-  schedule:
-    - cron: "0 2 * * *"
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
 
-permissions:
-  contents: write
-
 jobs:
-  repack:
+  discover:
     runs-on: ubuntu-latest
-    container:
-      image: archlinux:latest
+    outputs:
+      matrix: ${{ steps.set-matrix.outputs.matrix }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Install required tools
+      - uses: actions/checkout@v4
+      - id: set-matrix
         run: |
-          pacman -Syu --noconfirm
-          pacman -S --noconfirm --needed bash tar zstd findutils coreutils grep sed git github-cli curl
+          JSON_OUT=$(python3 packers/discover.py)
+          echo "matrix=${JSON_OUT}" >> "$GITHUB_OUTPUT"
 
-      - name: Run repack script
-        run: |
-          chmod +x scripts/repack.sh
-          ./scripts/repack.sh
-
-      - name: Inspect package contents
-        run: |
-          PKG_FILE="$(ls -1 dist/*.pkg.tar.zst | head -n 1)"
-          pacman -Qlp "$PKG_FILE"
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v5
-        with:
-          name: deskter
-          path: dist/*.pkg.tar.zst
-
-      - name: Publish to GitHub Release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
-        run: |
-          cd "${GITHUB_WORKSPACE:-$PWD}"
-          PKG_FILE="$(ls -1 dist/*.pkg.tar.zst | head -n 1)"
-          PKG_BASE="$(basename "$PKG_FILE")"
-          PKG_VER="$(echo "$PKG_BASE" | sed -E 's/^hyprland-(.+)-[^-]+\.pkg\.tar\.zst$/\1/')"
-
-          if [[ "${GITHUB_REF:-}" == refs/tags/v* ]]; then
-            TAG_NAME="${GITHUB_REF#refs/tags/}"
-          else
-            TAG_NAME="v${PKG_VER}"
-          fi
-
-          if gh api "repos/${REPO}/releases/tags/${TAG_NAME}" >/dev/null 2>&1; then
-            TAG_NAME="${TAG_NAME}-build.${GITHUB_RUN_NUMBER}"
-          fi
-
-          UPLOAD_URL="$(gh api -X POST "repos/${REPO}/releases" \
-            -f tag_name="$TAG_NAME" \
-            -f name="Deskter Hyprland ${PKG_VER}" \
-            -f body="Rilis otomatis paket \`${PKG_BASE}\`." \
-            --jq '.upload_url' | sed 's/{?name,label}//')"
-
-          curl -sS --fail \
-            -H "Authorization: Bearer ${GH_TOKEN}" \
-            -H "Content-Type: application/zstd" \
-            --data-binary @"$PKG_FILE" \
-            "${UPLOAD_URL}?name=${PKG_BASE}" >/dev/null
+  repack:
+    needs: discover
+    strategy:
+      matrix: ${{ fromJson(needs.discover.outputs.matrix) }}
+    uses: ./.github/workflows/builder.yml
+    with:
+      compositor: ${{ matrix.compositor }}

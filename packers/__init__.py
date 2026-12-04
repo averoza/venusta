@@ -1,0 +1,1 @@
+"""Modular Arch Linux package repackaging framework."""

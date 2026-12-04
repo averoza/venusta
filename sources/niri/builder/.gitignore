@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Per-compositor generated build directories
+sources/*/builder/package/
+sources/*/builder/output/
+sources/*/builder/metadata/
+sources/*/builder/logs/
+sources/*/builder/.cache/
+
+# Opsional: uncomment baris di bawah jika PKGBUILD tidak ingin di-commit ke repo
+# sources/*/builder/PKGBUILD
